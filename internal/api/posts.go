@@ -86,6 +86,10 @@ func (s *Server) createPostRequest(w http.ResponseWriter, r *http.Request, in mo
 			s.fail(w, err)
 			return
 		}
+		if r.Context().Value(engineeringMilestoneAccountKey{}) == true && !engineeringMilestoneAccount(a, s.Lifecycle) {
+			writeError(w, 409, "lifecycle_account_changed", "The pinned milestone destination changed.")
+			return
+		}
 		if a.Status != "active" {
 			writeError(w, 409, "account_unavailable", "Reconnect the destination before creating a post.")
 			return
@@ -149,7 +153,11 @@ func (s *Server) createPostRequest(w http.ResponseWriter, r *http.Request, in mo
 			s.fail(w, err)
 			return
 		}
-		targets = append(targets, model.Target{ID: "target_" + id, AccountID: a.ID, Platform: a.Platform, Content: content, Status: "queued", NextAttemptAt: when})
+		target := model.Target{ID: "target_" + id, AccountID: a.ID, Platform: a.Platform, Content: content, Status: "queued", NextAttemptAt: when}
+		if activity, ok := r.Context().Value(backroomActivityTargetKey{}).(*model.BackroomActivityTarget); ok {
+			target.BackroomActivity = activity
+		}
+		targets = append(targets, target)
 		accounts = append(accounts, a)
 	}
 	// All ownership/media checks precede any provider reads. Validate every
@@ -166,6 +174,13 @@ func (s *Server) createPostRequest(w http.ResponseWriter, r *http.Request, in mo
 				return err
 			}
 			defer release()
+			if r.Context().Value(engineeringMilestoneAccountKey{}) == true {
+				fresh, e := s.Store.GetAccount(lockctx, principal, a.ID)
+				if e != nil || !engineeringMilestoneAccount(fresh, s.Lifecycle) {
+					return errors.New("milestone destination changed")
+				}
+				a = fresh
+			}
 			tok, err := s.Tokens.Usable(lockctx, a, false)
 			if err != nil {
 				return err
@@ -174,6 +189,9 @@ func (s *Server) createPostRequest(w http.ResponseWriter, r *http.Request, in mo
 			caps, err := adapter.Capabilities(lockctx, tok)
 			if err != nil {
 				return err
+			}
+			if r.Context().Value(engineeringMilestoneAccountKey{}) == true && !caps.CanPublish {
+				return errors.New("milestone destination cannot publish")
 			}
 			return adapter.Validate(targets[i].Content, caps)
 		}()
@@ -190,6 +208,15 @@ func (s *Server) createPostRequest(w http.ResponseWriter, r *http.Request, in mo
 	post := model.Post{ID: "post_" + id, Owner: principal, Status: "queued", PublishAt: when, Timezone: in.Timezone, Version: 1, CreatedAt: now, Targets: targets}
 	for i := range post.Targets {
 		post.Targets[i].PostID = post.ID
+	}
+	// The provider capability reads above may have taken time. Recheck the
+	// exact original activity permit before the durable queue mutation.
+	// This does not replace the worker's separate dispatch-time recheck.
+	for _, target := range post.Targets {
+		if target.BackroomActivity != nil && !s.requireBackroomActivityRelease(w, r,
+			target.BackroomActivity.Permit, target.Content.PublishBefore) {
+			return
+		}
 	}
 	saved, created, err := s.Store.CreatePost(r.Context(), post, key, hash)
 	if err != nil {

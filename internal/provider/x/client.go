@@ -284,7 +284,7 @@ func (c *Client) Capabilities(ctx context.Context, token model.Token) (model.Cap
 		ServerChecksPublish bool   `json:"server_checks_publish_entitlement"`
 		TextValidation      string `json:"text_validation"`
 	}{maxImageBytes, maxGIFBytes, maxBytes, len(token.Scopes) == 0 || hasScopes(token.Scopes, "media.write"), len(token.Scopes) > 0, true, "conservative Unicode/URL estimate; X is authoritative"})
-	return model.Capabilities{CanPublish: canPublish, DisplayName: u.Data.Name, AccountType: account, MaxVideoDurationSeconds: maxSeconds, Raw: raw}, nil
+	return model.Capabilities{CanPublish: canPublish, DisplayName: u.Data.Name, AccountType: account, MaxVideoDurationSeconds: maxSeconds, Raw: raw, ObservedUsername: u.Data.Username}, nil
 }
 
 func hasScopes(scopes []string, required ...string) bool {

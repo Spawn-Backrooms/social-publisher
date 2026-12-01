@@ -54,7 +54,11 @@ type Config struct {
 	Instagram              provider.Config
 
 	// Empty keeps external-work lifecycle publication disabled.
-	LifecyclePublicDeliveryOrigin string
+	LifecyclePublicDeliveryOrigin           string
+	LifecycleEngineeringMilestonesEnabled   bool
+	LifecycleEngineeringDraftsEnabled       bool
+	LifecycleBackroomActivityDraftsEnabled  bool
+	LifecycleBackroomActivityPublishEnabled bool
 }
 
 func Load() (Config, error) {
@@ -114,13 +118,26 @@ func Load() (Config, error) {
 		c.LifecycleTenant = os.Getenv("LIFECYCLE_ACCOUNT_TENANT")
 		c.LifecycleOwner = os.Getenv("LIFECYCLE_ACCOUNT_OWNER")
 		c.LifecyclePublicDeliveryOrigin = os.Getenv("LIFECYCLE_PUBLIC_DELIVERY_ORIGIN")
+		c.LifecycleEngineeringMilestonesEnabled = os.Getenv("LIFECYCLE_ENGINEERING_MILESTONES_ENABLED") == "true"
+		c.LifecycleEngineeringDraftsEnabled = os.Getenv("LIFECYCLE_ENGINEERING_DRAFTS_ENABLED") == "true"
 		if err != nil || len(c.LifecycleJWTKey) < 32 || bytes.Equal(c.LifecycleJWTKey, c.JWTKey) || !regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`).MatchString(c.LifecycleAccountID) || !regexp.MustCompile(`^[0-9]{1,30}$`).MatchString(c.LifecycleProviderID) || !regexp.MustCompile(`^[A-Za-z0-9_-]{1,160}$`).MatchString(c.LifecycleTenant) || !regexp.MustCompile(`^[A-Za-z0-9_-]{1,160}$`).MatchString(c.LifecycleOwner) {
 			return c, errors.New("LIFECYCLE requires a distinct service key and exact central account custody grant")
+		}
+		c.LifecycleBackroomActivityDraftsEnabled, err = boolean("LIFECYCLE_BACKROOM_ACTIVITY_DRAFTS_ENABLED", false)
+		if err != nil {
+			return c, err
+		}
+		c.LifecycleBackroomActivityPublishEnabled, err = boolean("LIFECYCLE_BACKROOM_ACTIVITY_PUBLISH_ENABLED", false)
+		if err != nil {
+			return c, err
+		}
+		if c.StorageBackend != "cloudflare-do" && (c.LifecycleBackroomActivityDraftsEnabled || c.LifecycleBackroomActivityPublishEnabled) {
+			return c, errors.New("Backroom activity requires native Publisher storage")
 		}
 		if c.LifecyclePublicDeliveryOrigin != "" && !security.ValidPublicDeliveryOrigin(c.LifecyclePublicDeliveryOrigin) {
 			return c, errors.New("LIFECYCLE_PUBLIC_DELIVERY_ORIGIN must be an exact canonical HTTPS DNS origin without a port, path, credentials, query, or fragment")
 		}
-	} else if os.Getenv("LIFECYCLE_ACCOUNT_ID") != "" || os.Getenv("LIFECYCLE_PROVIDER_USER_ID") != "" || os.Getenv("LIFECYCLE_ACCOUNT_TENANT") != "" || os.Getenv("LIFECYCLE_ACCOUNT_OWNER") != "" || os.Getenv("LIFECYCLE_PUBLIC_DELIVERY_ORIGIN") != "" {
+	} else if os.Getenv("LIFECYCLE_ACCOUNT_ID") != "" || os.Getenv("LIFECYCLE_PROVIDER_USER_ID") != "" || os.Getenv("LIFECYCLE_ACCOUNT_TENANT") != "" || os.Getenv("LIFECYCLE_ACCOUNT_OWNER") != "" || os.Getenv("LIFECYCLE_PUBLIC_DELIVERY_ORIGIN") != "" || os.Getenv("LIFECYCLE_ENGINEERING_MILESTONES_ENABLED") == "true" || os.Getenv("LIFECYCLE_ENGINEERING_DRAFTS_ENABLED") == "true" || os.Getenv("LIFECYCLE_BACKROOM_ACTIVITY_DRAFTS_ENABLED") == "true" || os.Getenv("LIFECYCLE_BACKROOM_ACTIVITY_PUBLISH_ENABLED") == "true" {
 		return c, errors.New("LIFECYCLE grant is incomplete")
 	}
 	c.OperationsToken = os.Getenv("OPERATIONS_TOKEN")

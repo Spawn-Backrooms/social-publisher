@@ -33,14 +33,17 @@ type nativeTarget struct {
 	LeaseToken string         `json:"lease_token"`
 	LeaseUntil *time.Time     `json:"lease_until"`
 	ClaimedAt  time.Time      `json:"claimed_at"`
+
+	BackroomActivity *model.BackroomActivityTarget `json:"backroom_activity,omitempty"`
 }
 
 func targetToNative(t model.Target) nativeTarget {
-	return nativeTarget{t, t.Progress, t.LeaseToken, t.LeaseUntil, t.ClaimedAt}
+	return nativeTarget{t, t.Progress, t.LeaseToken, t.LeaseUntil, t.ClaimedAt, t.BackroomActivity}
 }
 func (t nativeTarget) model() model.Target {
 	v := t.Target
 	v.Progress, v.LeaseToken, v.LeaseUntil, v.ClaimedAt = t.Progress, t.LeaseToken, t.LeaseUntil, t.ClaimedAt
+	v.BackroomActivity = t.BackroomActivity
 	return v
 }
 
