@@ -131,6 +131,47 @@ func TestLocalNativeActivitySender(t *testing.T) {
 	if !backroomactivity.ValidDigest(source){t.Fatal("invalid fixture source digest")}
 	const drafts="/v1/lifecycle/backroom-activity/drafts"
 	const admissions="/v1/lifecycle/backroom-activity/admissions"
+	// Explicit held-only composition mode consumes the exact closed envelope
+	// selected by the mounted Creator runner, not a substitute draft generated here.
+	// All inputs remain test-only; this is not an admission or an output review.
+	if raw := os.Getenv("SPAWN_LOCAL_CREATOR_DRAFT_JSON"); raw != "" {
+		selection := os.Getenv("SPAWN_LOCAL_CREATOR_SELECTION_JSON")
+		var in backroomactivity.DraftInput
+		if len(raw) > 8192 || selection == "" || len(selection) > 32768 ||
+			json.Unmarshal([]byte(raw), &in) != nil || in.Kind != "evidence_ready" ||
+			in.SourceSHA256 != backroomactivity.Digest(selection) || in.SourceSHA256 != source {
+			t.Fatal("invalid exact Creator held-only fixture selection")
+		}
+		d, err := backroomactivity.NewHeldDraft(in, a.ID)
+		if err != nil { t.Fatal(err) }
+		server.Lifecycle.BackroomActivityPublishEnabled = false
+		control("drop-draft")
+		call("POST", drafts, []byte(raw), -1)
+		reopen()
+		original := call("GET", drafts+"/"+in.EventID, nil, 200)
+		var retained backroomactivity.HeldDraft
+		if err := json.Unmarshal(original.Body.Bytes(), &retained); err != nil || retained != d {
+			t.Fatal("original Creator draft differs after reopen", err)
+		}
+		if replay := call("POST", drafts, []byte(raw), 200); replay.Body.String() != original.Body.String() {
+			t.Fatal("exact Creator draft replay differs")
+		}
+		changed := in
+		changed.Summary = "Changed fixture summary"
+		modified, err := json.Marshal(changed)
+		if err != nil { t.Fatal(err) }
+		call("POST", drafts, modified, 409)
+		if again := call("GET", drafts+"/"+in.EventID, nil, 200); again.Body.String() != original.Body.String() {
+			t.Fatal("changed request altered retained original")
+		}
+		if err := engine.RunOnce(ctx); !errors.Is(err, store.ErrNoWork) { t.Fatal("held draft became runnable", err) }
+		if reads != 0 || sends != 0 { t.Fatal("held-only scenario touched provider") }
+		t.Logf("exact Creator projection retained: event=%s source=%s text=%s; zero targets and provider calls", in.EventID, in.SourceSHA256, d.TextSHA256)
+		return
+	}
+	if os.Getenv("SPAWN_LOCAL_CREATOR_SELECTION_JSON") != "" {
+		t.Fatal("selection supplied without exact draft")
+	}
 	for _,label:=range []string{"cancel","uncertain"}{
 		in:=backroomactivity.DraftInput{Schema:backroomactivity.Schema,WorkRef:backroomactivity.Digest("fixture-work-"+label),
 			SourceSHA256:source,AccountRef:a.ID,Kind:"result_verified",Room:"Fixture Creator",Summary:"Synthetic reviewed output",URL:"https://spawnbackrooms.com/fixture"}

@@ -95,6 +95,14 @@ try {
   assert(address && typeof address==='object' && address.address==='127.0.0.1');
   // No network downloads or toolchain installation. Install pinned dependencies
   // explicitly before running this fixture. The only transport is loopback.
+  const heldOnly = process.env.SPAWN_LOCAL_CREATOR_DRAFT_JSON !== undefined;
+  if (heldOnly) {
+    assert(process.env.SPAWN_LOCAL_CREATOR_DRAFT_JSON);
+    assert(process.env.SPAWN_LOCAL_CREATOR_SELECTION_JSON);
+    assert(process.env.SPAWN_LOCAL_SOURCE_SHA256);
+  } else {
+    assert.equal(process.env.SPAWN_LOCAL_CREATOR_SELECTION_JSON, undefined);
+  }
   const digest=process.env.SPAWN_LOCAL_SOURCE_SHA256;
   if (digest !== undefined) assert(/^sha256:[a-f0-9]{64}$/.test(digest));
   const env={...process.env,GOTOOLCHAIN:'local',GOPROXY:'off',GOSUMDB:'off',
@@ -105,14 +113,16 @@ try {
   const result=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',(code,signal)=>resolve({code,signal}));});
   assert.equal(result.code,0,'native Go integration must pass');
   const final=snapshot();
-  assert.equal(final.drafts,2);
-  assert.equal(final.posts,2);
-  assert.equal(final.targets.cancelled,1);
-  assert.equal(final.targets.needs_attention,1);
+  assert.equal(final.drafts,heldOnly ? 1 : 2);
+  assert.equal(final.posts,heldOnly ? 0 : 2);
+  assert.equal(final.targets.cancelled,heldOnly ? 0 : 1);
+  assert.equal(final.targets.needs_attention,heldOnly ? 0 : 1);
   assert.equal(final.targets.published,0);
   assert.equal(final.targets.queued+final.targets.retrying+final.targets.running+final.targets.processing,0);
-  assert.equal(final.restarts,2);
+  assert.equal(final.restarts,heldOnly ? 1 : 2);
+  assert.equal(Object.values(final.targets).reduce((sum,n)=>sum+n,0),heldOnly ? 0 : 2);
   console.log(JSON.stringify({evidence_class:'local_go_api_worker_sqlite_fixture',...final,
+    scenario:heldOnly ? 'exact_creator_held_projection' : 'synthetic_release_and_uncertain_send',
     provider:'injected X HTTP transport',external_provider_requests:0},null,2));
 } finally {
   await new Promise(resolve=>server.close(()=>resolve()));
