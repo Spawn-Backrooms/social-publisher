@@ -25,3 +25,13 @@ An isolated standard-library-only check of the new gate can also run with
 `go test internal/backroomactivity/release.go internal/backroomactivity/release_test.go`.
 It does not qualify the entire sender. Full mounted API, worker, SQLite and
 installed-host composition remain separate.
+
+## Local Go sender + real SQLite bridge
+
+With the repository's pinned Go compiler/dependencies and Node >=24 already installed, run:
+
+```sh
+node --experimental-transform-types cloudflare/test/native-activity-bridge.mjs
+```
+
+This opt-in test uses the real public Go API, worker, X adapter, native RPC client, account/operation/job handlers and file-backed v2 SQLite, with a loopback-only test bridge and injected provider HTTP transport. It discards successful committed draft/post replies, reopens SQLite, re-reads exact originals, denies missing/current-withdrawn permission, cancels one queued original and quarantines one ambiguous provider create. No external sends or credentials. The script requires cached Go dependencies and refuses toolchain/network downloads. It does not emulate the actual Cloudflare controller or installed host. An optional synthetic `SPAWN_LOCAL_SOURCE_SHA256` binds the reviewed output digest from a separately qualified Creator run; the bridge does not itself execute a Creator workflow or verify that review. Full integrated execution and independent review are required before acceptance.
