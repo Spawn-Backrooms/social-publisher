@@ -20,6 +20,7 @@ import (
 
 	"socialpublisher/internal/account"
 	"socialpublisher/internal/api"
+	"socialpublisher/internal/backroomactivity"
 	"socialpublisher/internal/buildinfo"
 	"socialpublisher/internal/config"
 	"socialpublisher/internal/model"
@@ -131,6 +132,10 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	}
 	tokens := &account.Manager{Store: database, Vault: vault, Adapters: registry, Logger: logger}
 	engine := &worker.Engine{Store: database, Tokens: tokens, Adapters: registry, Media: media, Concurrency: c.WorkerConcurrency, JobTimeout: c.JobTimeout, Logger: logger}
+	if c.LifecycleBackroomActivityPublishEnabled {
+		engine.BackroomActivityAuthority = backroomactivity.NativeAuthority()
+		engine.BackroomActivityProviderID = c.LifecycleProviderID
+	}
 	operations, err := ops.New(database, ops.Config{Role: mode, BuildRevision: buildinfo.Revision,
 		WorkerStaleAfter: c.JobTimeout + 3*time.Minute, EventRetention: c.EventRetention,
 		RetentionBatchSize: c.RetentionBatchSize, Logger: logger})
@@ -168,7 +173,10 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		service.Lifecycle = &api.LifecycleGrant{JWT: serviceJWT, Owner: model.Principal{TenantID: c.LifecycleTenant, Subject: c.LifecycleOwner}, AccountID: c.LifecycleAccountID, ProviderUserID: c.LifecycleProviderID, PublicDeliveryOrigin: c.LifecyclePublicDeliveryOrigin}
+		service.Lifecycle = &api.LifecycleGrant{JWT: serviceJWT, Owner: model.Principal{TenantID: c.LifecycleTenant, Subject: c.LifecycleOwner}, AccountID: c.LifecycleAccountID, ProviderUserID: c.LifecycleProviderID, PublicDeliveryOrigin: c.LifecyclePublicDeliveryOrigin, EngineeringMilestonesEnabled: c.LifecycleEngineeringMilestonesEnabled, EngineeringDraftsEnabled: c.LifecycleEngineeringDraftsEnabled,
+			BackroomActivityDraftsEnabled:  c.LifecycleBackroomActivityDraftsEnabled,
+			BackroomActivityPublishEnabled: c.LifecycleBackroomActivityPublishEnabled,
+			BackroomActivityAuthority: engine.BackroomActivityAuthority}
 	}
 	srv := &http.Server{Addr: c.ListenAddress, Handler: service.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, BaseContext: func(net.Listener) context.Context { return runctx }}
 	failure := make(chan error, 1)

@@ -39,16 +39,8 @@ func (c *Client) Validate(content model.Content, caps model.Capabilities) error 
 	if content.Reply != nil && (content.Reply.PostID == "" || len(content.Reply.PostID) > 128 || !validID(content.Reply.RemoteID) || !validID(content.Reply.OwnerID)) {
 		return invalid("x_invalid_thread_parent", "Replies require a confirmed local publisher parent post.")
 	}
-	if !utf8.ValidString(content.Text) {
-		return invalid("x_invalid_text", "X text must be valid UTF-8.")
-	}
-	for _, char := range content.Text {
-		if (unicode.IsControl(char) && char != '\n' && char != '\r' && char != '\t') || char == '\uFFFE' || char == '\uFFFF' {
-			return invalid("x_invalid_text", "X text contains an unsupported control character.")
-		}
-	}
-	if conservativeTextWeight(content.Text) > maxTextWeight {
-		return invalid("x_text_too_long", "Text exceeds this adapter's conservative 280-character weight estimate. Shorten the text; X applies its own exact Unicode and URL rules.")
+	if err := ValidateText(content.Text); err != nil {
+		return err
 	}
 	if strings.TrimSpace(content.Text) == "" && len(content.Media) == 0 {
 		return invalid("x_empty_content", "Provide text or at least one media attachment.")
@@ -119,6 +111,22 @@ func (c *Client) Validate(content model.Content, caps model.Capabilities) error 
 				return invalid("x_video_too_long", "The video exceeds this account's documented duration allowance.")
 			}
 		}
+	}
+	return nil
+}
+
+// ValidateText applies the same conservative bounds at draft and dispatch.
+func ValidateText(text string) error {
+	if !utf8.ValidString(text) {
+		return invalid("x_invalid_text", "X text must be valid UTF-8.")
+	}
+	for _, char := range text {
+		if (unicode.IsControl(char) && char != '\n' && char != '\r' && char != '\t') || char == '\uFFFE' || char == '\uFFFF' {
+			return invalid("x_invalid_text", "X text contains an unsupported control character.")
+		}
+	}
+	if conservativeTextWeight(text) > maxTextWeight {
+		return invalid("x_text_too_long", "Text exceeds this adapter's conservative 280-character weight estimate. Shorten the text; X applies its own exact Unicode and URL rules.")
 	}
 	return nil
 }

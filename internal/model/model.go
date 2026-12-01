@@ -65,6 +65,7 @@ type Capabilities struct {
 	DuetDisabled            bool            `json:"duet_disabled,omitempty"`
 	StitchDisabled          bool            `json:"stitch_disabled,omitempty"`
 	Raw                     json.RawMessage `json:"raw,omitempty"`
+	ObservedUsername        string          `json:"-"`
 }
 type Progress struct {
 	Stage  string          `json:"stage,omitempty"`
@@ -125,6 +126,22 @@ type Post struct {
 	CreatedAt time.Time `json:"created_at"`
 	Targets   []Target  `json:"targets"`
 }
+
+// BackroomActivityPermit is the immutable producer scope checked immediately
+// before the X mutation. It is carried only by the private native target DTO.
+type BackroomActivityPermit struct {
+	EventID         string `json:"event_id"`
+	AccountRef      string `json:"account_ref"`
+	PolicySHA256    string `json:"policy_sha256"`
+	AdmissionSHA256 string `json:"admission_sha256"`
+}
+
+type BackroomActivityTarget struct {
+	Permit        BackroomActivityPermit `json:"permit"`
+	WorkRef       string                 `json:"work_ref"`
+	ParentEventID *string                `json:"parent_event_id"`
+}
+
 type Target struct {
 	ID                  string     `json:"id"`
 	PostID              string     `json:"post_id"`
@@ -145,6 +162,8 @@ type Target struct {
 	LeaseToken          string     `json:"-"`
 	LeaseUntil          *time.Time `json:"-"`
 	ClaimedAt           time.Time  `json:"-"`
+
+	BackroomActivity *BackroomActivityTarget `json:"-"`
 }
 type OAuthState struct {
 	StateHash         string

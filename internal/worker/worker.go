@@ -7,10 +7,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
 	"socialpublisher/internal/account"
+	"socialpublisher/internal/backroomactivity"
 	"socialpublisher/internal/model"
 	"socialpublisher/internal/provider"
 	"socialpublisher/internal/security"
@@ -18,18 +20,20 @@ import (
 )
 
 type Engine struct {
-	Store         store.Store
-	Tokens        *account.Manager
-	Adapters      provider.Registry
-	Media         *security.MediaFetcher
-	Now           func() time.Time
-	LeaseDuration time.Duration
-	JobTimeout    time.Duration
-	PollInterval  time.Duration
-	Concurrency   int
-	MaxFailures   int
-	Logger        *slog.Logger
-	OnProgress    func()
+	Store                      store.Store
+	Tokens                     *account.Manager
+	Adapters                   provider.Registry
+	Media                      *security.MediaFetcher
+	Now                        func() time.Time
+	LeaseDuration              time.Duration
+	JobTimeout                 time.Duration
+	PollInterval               time.Duration
+	Concurrency                int
+	MaxFailures                int
+	Logger                     *slog.Logger
+	OnProgress                 func()
+	BackroomActivityAuthority  backroomactivity.Authority
+	BackroomActivityProviderID string
 }
 
 func (e *Engine) now() time.Time {
@@ -220,6 +224,13 @@ func (e *Engine) RunOnce(parent context.Context) error {
 		}
 		return finish(store.Finish{Status: status, Progress: progress, Error: "publication_window_expired"})
 	}
+	if activity := target.BackroomActivity; activity != nil {
+		if e.BackroomActivityAuthority == nil || target.Content.PublishBefore == nil ||
+			a.Platform != model.X || target.Platform != model.X || a.ID != activity.Permit.AccountRef || a.Identity.ID == "" || a.Identity.ID != e.BackroomActivityProviderID ||
+			!strings.EqualFold(a.Identity.Username, "SpawnBackrooms") || !backroomactivity.ValidPermit(activity.Permit) {
+			return finish(e.waiting(target, progress, 30*time.Second, "backroom_activity_authority_unavailable"))
+		}
+	}
 	if reply := target.Content.Reply; reply != nil {
 		parent, parentErr := e.Store.GetPost(lockctx, a.Owner, reply.PostID)
 		var confirmed *model.XReply
@@ -255,30 +266,92 @@ func (e *Engine) RunOnce(parent context.Context) error {
 		if capErr != nil {
 			return fail(capErr)
 		}
+		if target.BackroomActivity != nil && !strings.EqualFold(caps.ObservedUsername, "SpawnBackrooms") {
+			return finish(e.waiting(target, progress, 30*time.Second, "backroom_activity_destination_changed"))
+		}
 		if err = adapter.Validate(target.Content, caps); err != nil {
 			return finish(e.failure(target, progress, err))
 		}
 	}
+	publishCtx := lockctx
+	if target.BackroomActivity != nil {
+		var stopPublicationWindow context.CancelFunc
+		publishCtx, stopPublicationWindow = context.WithDeadline(lockctx, *target.Content.PublishBefore)
+		defer stopPublicationWindow()
+	}
+	var authorizationFailure string
+	var publicationSaved bool
 	checkpoint := func(p model.Progress) error {
-		if lockctx.Err() != nil {
-			return lockctx.Err()
+		if target.BackroomActivity != nil && p.Stage == "x.published" {
+			remoteID, valid := model.BoundXCheckpoint(target.Content, p, e.BackroomActivityProviderID)
+			if !valid {
+				return errors.New("Backroom activity provider receipt differs")
+			}
+			// Commit the successful X result and its exact bound checkpoint
+			// together. Once X returns a receipt, expiry or process shutdown
+			// cannot strand an acknowledged checkpoint in a running row.
+			err := finish(store.Finish{Status: "published", Progress: p, RemoteID: remoteID,
+				RemoteURL: "https://x.com/i/status/" + remoteID})
+			publicationSaved = err == nil
+			return err
 		}
-		if err := e.Store.SaveProgress(lockctx, target.ID, target.LeaseToken, p); err != nil {
+		checkpointCtx := publishCtx
+		if activity := target.BackroomActivity; activity != nil {
+			// Text-only Backroom posts have no provider setup before x.create.
+			// A definitive rejection clears its unsafe attempt, producing a
+			// cancellable row for the same original.
+			if p.Stage == "x.ready" && !p.Unsafe {
+				if !knownProgress(progress) {
+					return publishCtx.Err()
+				}
+				p = model.Progress{}
+				// Record a proven rejection under the current lease even
+				// when the provider-send deadline lapsed during readback.
+				checkpointCtx = lockctx
+			}
+			if p.Stage == "x.create" && p.Unsafe {
+				if err := publishCtx.Err(); err != nil {
+					return err
+				}
+				if token.ProviderUserID != e.BackroomActivityProviderID {
+					authorizationFailure = "backroom_activity_destination_changed"
+					return errors.New("Backroom activity destination changed")
+				}
+				allowed, err := e.BackroomActivityAuthority(publishCtx, activity.Permit)
+				if err != nil {
+					authorizationFailure = "backroom_activity_authority_unavailable"
+					return err
+				}
+				if !allowed {
+					authorizationFailure = "backroom_activity_authority_held"
+					return errors.New("Backroom activity authority is held")
+				}
+			}
+		}
+		if err := checkpointCtx.Err(); err != nil {
+			return err
+		}
+		if err := e.Store.SaveProgress(checkpointCtx, target.ID, target.LeaseToken, p); err != nil {
 			cancel()
 			return err
 		}
 		progress = p
 		return nil
 	}
-	outcome, err := adapter.Publish(lockctx, token, target.Content, progress, checkpoint)
+	outcome, err := adapter.Publish(publishCtx, token, target.Content, progress, checkpoint)
 	if err != nil && !progress.Unsafe {
 		var pe *provider.Error
 		if errors.As(err, &pe) && pe.AuthExpired && !pe.Ambiguous {
 			token, err = e.Tokens.Usable(lockctx, a, true)
 			if err == nil {
-				outcome, err = adapter.Publish(lockctx, token, target.Content, progress, checkpoint)
+				outcome, err = adapter.Publish(publishCtx, token, target.Content, progress, checkpoint)
 			}
 		}
+	}
+	if authorizationFailure != "" {
+		// The X adapter has not run its create request or its unsafe checkpoint.
+		// The same queue identity can be reconsidered as authority recovers.
+		return finish(e.waiting(target, progress, 30*time.Second, authorizationFailure))
 	}
 	if err != nil {
 		if errors.Is(err, store.ErrLeaseLost) {
@@ -292,6 +365,15 @@ func (e *Engine) RunOnce(parent context.Context) error {
 		return fail(err)
 	}
 	if outcome.Done {
+		if publicationSaved {
+			return nil
+		}
+		if target.BackroomActivity != nil {
+			remoteID, valid := model.BoundXCheckpoint(target.Content, outcome.Progress, e.BackroomActivityProviderID)
+			if !valid || remoteID != outcome.RemoteID {
+				return finish(store.Finish{Status: "needs_attention", Progress: progress, Error: "backroom_activity_receipt_unconfirmed"})
+			}
+		}
 		if outcome.RemoteID == "" {
 			return finish(store.Finish{Status: "needs_attention", Progress: progress, Error: "missing_receipt: Provider completion lacks a durable identifier."})
 		}

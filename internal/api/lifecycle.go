@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"regexp"
+	"socialpublisher/internal/backroomactivity"
 	"socialpublisher/internal/model"
 	"socialpublisher/internal/security"
 	"strings"
@@ -21,15 +22,21 @@ import (
 // requester JWTs, OAuth, normal post routes, retry/resolve or arbitrary text.
 // Owner is the account's stored custody scope, supplied only by server config.
 type LifecycleGrant struct {
-	JWT                       *security.JWT
-	Owner                     model.Principal
-	AccountID, ProviderUserID string
-	PublicDeliveryOrigin      string
+	JWT                            *security.JWT
+	Owner                          model.Principal
+	AccountID, ProviderUserID      string
+	PublicDeliveryOrigin           string
+	EngineeringMilestonesEnabled   bool
+	EngineeringDraftsEnabled       bool
+	BackroomActivityDraftsEnabled  bool
+	BackroomActivityPublishEnabled bool
+	BackroomActivityAuthority backroomactivity.Authority
 }
 
 var LifecycleService = model.Principal{TenantID: "spawn-lifecycle-service", Subject: "spawn-lifecycle-consumer"}
 
 type lifecycleHashKey struct{}
+type lifecycleUsernameKey struct{}
 type lifecyclePublic struct {
 	Title                  *string `json:"title,omitempty"`
 	WorkURL                *string `json:"work_url,omitempty"`
@@ -250,6 +257,14 @@ func lifecycleKey(id string) string { return "lifecycle." + strings.TrimPrefix(i
 func (s *Server) lifecycleHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/lifecycle/events", s.createLifecycle)
+	mux.HandleFunc("POST /v1/lifecycle/previews/engineering-formation", previewEngineeringFormation)
+	mux.HandleFunc("POST /v1/lifecycle/previews/engineering-milestone", s.previewEngineeringMilestone)
+	mux.HandleFunc("POST /v1/lifecycle/engineering-milestones", s.createEngineeringMilestone)
+	mux.HandleFunc("POST "+engineeringDraftPath, s.saveEngineeringDraft)
+	mux.HandleFunc("GET "+engineeringDraftPath+"/{milestone_id}", s.getEngineeringDraft)
+	mux.HandleFunc("POST "+backroomDraftPath, s.saveBackroomActivityDraft)
+	mux.HandleFunc("GET "+backroomDraftPath+"/{event_id}", s.getBackroomActivityDraft)
+	mux.HandleFunc("POST "+backroomActivityPath+"/admissions", s.createBackroomActivityAdmission)
 	mux.HandleFunc("GET /v1/lifecycle/receipts/{key}", s.lifecycleReceipt)
 	mux.HandleFunc("POST /v1/lifecycle/receipts/{key}/cancel", s.cancelLifecycle)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -276,11 +291,14 @@ func (s *Server) lifecycleHandler() http.Handler {
 		}
 		defer release()
 		a, err := s.Store.GetAccount(r.Context(), g.Owner, g.AccountID)
-		if err != nil || a.Owner != g.Owner || a.Platform != model.X || a.Status != "active" || a.Identity.ID != g.ProviderUserID {
+		draftOnly := (r.Method == "POST" && (r.URL.Path == engineeringDraftPath || r.URL.Path == backroomDraftPath)) ||
+			(r.Method == "GET" && (strings.HasPrefix(r.URL.Path, engineeringDraftPath+"/") || strings.HasPrefix(r.URL.Path, backroomDraftPath+"/")))
+		if err != nil || a.Owner != g.Owner || a.Platform != model.X || (!draftOnly && a.Status != "active") || a.Identity.ID != g.ProviderUserID {
 			writeError(w, 409, "lifecycle_account_changed", "The pinned central account is unavailable.")
 			return
 		}
-		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, g.Owner)))
+		ctx := context.WithValue(r.Context(), principalKey{}, g.Owner)
+		mux.ServeHTTP(w, r.WithContext(context.WithValue(ctx, lifecycleUsernameKey{}, a.Identity.Username)))
 	})
 }
 func (s *Server) createLifecycle(w http.ResponseWriter, r *http.Request) {

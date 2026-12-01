@@ -1,0 +1,47 @@
+{
+  "draft": {
+    "schema": "spawn.backroom-activity.v1",
+    "event_id": "sha256:2ff230e440db574312714ebe439bc506e5b92cfb0425600c8a6d5d708fdf96b9",
+    "work_ref": "sha256:d5c907ce7c3bfac582abbcbd2831fc816af24e6d186ac0f8d723c973628baca2",
+    "source_sha256": "sha256:2dc815a9cf7b6bf38c7bc32d97feec1ebfbba6745fba363ff4058e4db6c5a22b",
+    "account_ref": "acct-x",
+    "kind": "work_started",
+    "room": "Delta Star",
+    "summary": "Started the retained proof check.",
+    "detail": "First step: reproduce the equal-input case.",
+    "url": "https://spawnbackrooms.com/research/delta-star"
+  },
+  "held": {
+    "state": "held_draft",
+    "input": {
+      "schema": "spawn.backroom-activity.v1",
+      "event_id": "sha256:2ff230e440db574312714ebe439bc506e5b92cfb0425600c8a6d5d708fdf96b9",
+      "work_ref": "sha256:d5c907ce7c3bfac582abbcbd2831fc816af24e6d186ac0f8d723c973628baca2",
+      "source_sha256": "sha256:2dc815a9cf7b6bf38c7bc32d97feec1ebfbba6745fba363ff4058e4db6c5a22b",
+      "account_ref": "acct-x",
+      "kind": "work_started",
+      "room": "Delta Star",
+      "summary": "Started the retained proof check.",
+      "detail": "First step: reproduce the equal-input case.",
+      "url": "https://spawnbackrooms.com/research/delta-star"
+    },
+    "text": "Delta Star: Started the retained proof check.\n\nFirst step: reproduce the equal-input case.\n\nhttps://spawnbackrooms.com/research/delta-star",
+    "text_sha256": "sha256:951f9524d4639a9b757e071bdf7a95630a24349216423972170887fddd290d88"
+  },
+  "admission": {
+    "event_id": "sha256:2ff230e440db574312714ebe439bc506e5b92cfb0425600c8a6d5d708fdf96b9",
+    "account_ref": "acct-x",
+    "text_sha256": "sha256:951f9524d4639a9b757e071bdf7a95630a24349216423972170887fddd290d88",
+    "policy_sha256": "sha256:e5f8b5273e2b1563b3be9cc5c00680b76b5a2c0a8139044d608a85481c481254",
+    "parent_event_id": null,
+    "expires_at_ms": 1795881600000
+  },
+  "admission_wire": "{\"event_id\":\"sha256:2ff230e440db574312714ebe439bc506e5b92cfb0425600c8a6d5d708fdf96b9\",\"account_ref\":\"acct-x\",\"text_sha256\":\"sha256:951f9524d4639a9b757e071bdf7a95630a24349216423972170887fddd290d88\",\"policy_sha256\":\"sha256:e5f8b5273e2b1563b3be9cc5c00680b76b5a2c0a8139044d608a85481c481254\",\"parent_event_id\":null,\"expires_at_ms\":1795881600000}",
+  "request_hash": "e79c0a434e952c786a6fd234ec2dbe78e280f207de79e3c8c2d1337be43e0953",
+  "permit": {
+    "event_id": "sha256:2ff230e440db574312714ebe439bc506e5b92cfb0425600c8a6d5d708fdf96b9",
+    "account_ref": "acct-x",
+    "policy_sha256": "sha256:e5f8b5273e2b1563b3be9cc5c00680b76b5a2c0a8139044d608a85481c481254",
+    "admission_sha256": "sha256:e79c0a434e952c786a6fd234ec2dbe78e280f207de79e3c8c2d1337be43e0953"
+  }
+}
