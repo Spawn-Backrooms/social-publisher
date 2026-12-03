@@ -40,7 +40,7 @@ const RECEIPT_OPERATIONS = new Set([
   'SetProviderCooldown', 'AdmitRequest', 'AdmitProviderOperation', 'ReleaseAdmission',
   'CreatePost', 'CancelPost', 'ReschedulePost', 'RetryTarget', 'ResolveTarget',
   'Claim', 'Heartbeat', 'SaveProgress', 'FinishTarget', 'RecordProcessHeartbeat',
-  'RetainOperationalRecords', 'SaveEngineeringDraft', 'SaveBackroomActivityDraft',
+  'RetainOperationalRecords', 'SaveEngineeringDraft', 'SaveBackroomActivityDraft', 'AttachBackroomActivityEvidence',
 ]);
 const SCHEMA = `
 CREATE TABLE ns_schema(version INTEGER PRIMARY KEY,name TEXT NOT NULL,checksum TEXT NOT NULL,applied_at INTEGER NOT NULL);
@@ -83,7 +83,7 @@ const DRAFT_MIGRATION_NAME = '0002_engineering_held_drafts';
 const DRAFT_CHECKSUM = 'dbd4fe097603d50305779252e46acc4babcf5896f236bedc5e341e8361f1887b';
 export const SCHEMA_CHECKSUM = '423989e389fd133c6fd7377fefb0f73481370f52d173a97d091d19c2849575be';
 const encoder = new TextEncoder();
-async function sha256(value: string): Promise<string> {
+export async function sha256(value: string): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))), x => x.toString(16).padStart(2, '0')).join('');
 }
 function canonical(value: any): string {

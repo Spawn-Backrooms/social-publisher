@@ -172,6 +172,7 @@ func TestLocalNativeActivitySender(t *testing.T) {
 	if os.Getenv("SPAWN_LOCAL_CREATOR_SELECTION_JSON") != "" {
 		t.Fatal("selection supplied without exact draft")
 	}
+	reviewRefs := fixtureReviewRefs(t)
 	for _,label:=range []string{"cancel","uncertain"}{
 		in:=backroomactivity.DraftInput{Schema:backroomactivity.Schema,WorkRef:backroomactivity.Digest("fixture-work-"+label),
 			SourceSHA256:source,AccountRef:a.ID,Kind:"result_verified",Room:"Fixture Creator",Summary:"Synthetic reviewed output",URL:"https://spawnbackrooms.com/fixture"}
@@ -184,6 +185,10 @@ func TestLocalNativeActivitySender(t *testing.T) {
 		first:=call("POST",drafts,raw,200)
 		got:=call("GET",drafts+"/"+in.EventID,nil,200)
 		if first.Body.String()!=got.Body.String(){t.Fatal("held draft changed")}
+		var attached string
+		if reviewRefs != nil {
+			attached = checkFixtureReview(t, reviewRefs, label, d, call, control, reopen)
+		}
 		admit:=backroomactivity.Admission{EventID:in.EventID,AccountRef:a.ID,TextSHA256:d.TextSHA256,
 			PolicySHA256:backroomactivity.Digest("fixture policy"),ExpiresAtMS:time.Now().Add(2*time.Minute).UnixMilli()}
 		body,_:=json.Marshal(admit)
@@ -207,6 +212,9 @@ func TestLocalNativeActivitySender(t *testing.T) {
 			call("POST","/v1/lifecycle/receipts/"+in.EventID+"/cancel?request_hash="+hash,[]byte("{}"),200)
 		}else{
 			if sends!=1{t.Fatal("uncertain original did not execute exactly one provider mutation")}
+			if reviewRefs != nil {
+				reopen()
+			}
 			if err:=engine.RunOnce(ctx);!errors.Is(err,store.ErrNoWork){t.Fatal("unsafe original became runnable",err)}
 		}
 		var terminal struct{Post model.Post}
@@ -214,6 +222,10 @@ func TestLocalNativeActivitySender(t *testing.T) {
 		want:="cancelled";if label=="uncertain"{want="needs_attention"}
 		if terminal.Post.ID!=retained.Post.ID || terminal.Post.Targets[0].Status!=want{t.Fatal("wrong retained terminal original",terminal.Post)}
 		if got:=call("GET",drafts+"/"+in.EventID,nil,200);got.Body.String()!=first.Body.String(){t.Fatal("held evidence changed after queue outcome")}
+		if reviewRefs != nil {
+			checkFinalFixtureReview(t, reviewRefs, label, in, attached, call)
+			if label == "uncertain" && sends != 1 { t.Fatal("revised draft caused another send") }
+		}
 	}
 	t.Log("real Go API and worker, native RPC and SQLite: lost committed draft/post replies, reopen, current permission, withdrawal, cancellation, uncertain send; zero external requests")
 }

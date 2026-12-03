@@ -264,6 +264,8 @@ func (s *Server) lifecycleHandler() http.Handler {
 	mux.HandleFunc("GET "+engineeringDraftPath+"/{milestone_id}", s.getEngineeringDraft)
 	mux.HandleFunc("POST "+backroomDraftPath, s.saveBackroomActivityDraft)
 	mux.HandleFunc("GET "+backroomDraftPath+"/{event_id}", s.getBackroomActivityDraft)
+	mux.HandleFunc("POST "+backroomDraftPath+"/{event_id}/evidence", s.backroomActivityEvidence)
+	mux.HandleFunc("GET "+backroomDraftPath+"/{event_id}/evidence", s.backroomActivityEvidence)
 	mux.HandleFunc("POST "+backroomActivityPath+"/admissions", s.createBackroomActivityAdmission)
 	mux.HandleFunc("GET /v1/lifecycle/receipts/{key}", s.lifecycleReceipt)
 	mux.HandleFunc("POST /v1/lifecycle/receipts/{key}/cancel", s.cancelLifecycle)
@@ -291,7 +293,8 @@ func (s *Server) lifecycleHandler() http.Handler {
 		}
 		defer release()
 		a, err := s.Store.GetAccount(r.Context(), g.Owner, g.AccountID)
-		draftOnly := (r.Method == "POST" && (r.URL.Path == engineeringDraftPath || r.URL.Path == backroomDraftPath)) ||
+		draftOnly := (r.Method == "POST" && (r.URL.Path == engineeringDraftPath || r.URL.Path == backroomDraftPath ||
+			(strings.HasPrefix(r.URL.Path, backroomDraftPath+"/") && strings.HasSuffix(r.URL.Path, "/evidence")))) ||
 			(r.Method == "GET" && (strings.HasPrefix(r.URL.Path, engineeringDraftPath+"/") || strings.HasPrefix(r.URL.Path, backroomDraftPath+"/")))
 		if err != nil || a.Owner != g.Owner || a.Platform != model.X || (!draftOnly && a.Status != "active") || a.Identity.ID != g.ProviderUserID {
 			writeError(w, 409, "lifecycle_account_changed", "The pinned central account is unavailable.")
