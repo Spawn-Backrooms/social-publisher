@@ -57,7 +57,7 @@ function retainedDraft(db: NativeDatabase, owner: Wire, stored: string) {
   return draft;
 }
 
-function getDraft(db: NativeDatabase, owner: Wire, id: string) {
+export function getBackroomActivityDraft(db: NativeDatabase, owner: Wire, id: string) {
   ready(db);
   need(validOwner(owner) && digest(id));
   const row = db.one<{body: string}>(
@@ -91,10 +91,10 @@ export const backroomActivityHandlers: NativeHandlers = {
     return draft;
   },
   GetBackroomActivityDraft(db, [owner, id]) {
-    return getDraft(db, owner, id);
+    return getBackroomActivityDraft(db, owner, id);
   },
   GetBackroomActivityPost(db, [owner, id]) {
-    const draft = getDraft(db, owner, id);
+    const draft = getBackroomActivityDraft(db, owner, id);
     const row = db.one<{id: string}>('SELECT id FROM ns_posts WHERE owner_tenant=? AND owner_subject=? AND idem_key=?',
       owner.tenant_id, owner.sub, postKey(id));
     need(row, 'not_found');
@@ -113,7 +113,7 @@ export function bindBackroomActivityTarget(db: NativeDatabase, owner: Wire, targ
     digest(work) && digest(permit.policy_sha256) && permit.admission_sha256 === 'sha256:' + requestHash &&
     key === postKey(permit.event_id) && target.account_id === permit.account_ref &&
     (parent === null || digest(parent) && parent !== permit.event_id));
-  const draft = getDraft(db, owner, permit.event_id);
+  const draft = getBackroomActivityDraft(db, owner, permit.event_id);
   const account = draftAccount(db, owner, permit.account_ref);
   const deadline = db.millis(target.content.publish_before);
   need(draft.input.work_ref === work && draft.input.account_ref === permit.account_ref && target.content.text === draft.text &&
