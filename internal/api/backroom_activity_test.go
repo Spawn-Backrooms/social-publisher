@@ -124,3 +124,24 @@ func TestBackroomActivityDraftAndAdmissionAreSeparate(t *testing.T) {
 		t.Fatal("original receipt/readback or privacy regressed", response.Code)
 	}
 }
+
+func TestActivityEvidenceUsesDedicatedServiceAndNativeCapability(t *testing.T) {
+	server, base, _, service, ordinary := lifecycleFixture(t)
+	base.account.Identity.Username = "SpawnBackrooms"
+	server.Store = &activityAPIStore{apiStore: base}
+	handler := server.Handler()
+	url := backroomDraftPath + "/" + backroomactivity.Digest("event") + "/evidence"
+	body := `{"review_sha256":"` + backroomactivity.Digest("review") + `"}`
+	if response := req(handler, "POST", url, body, ordinary); response.Code != 401 {
+		t.Fatal("ordinary token accepted at evidence intake", response.Code)
+	}
+	if response := req(handler, "POST", url, body, service); response.Code != 503 || !strings.Contains(response.Body.String(), "backroom_activity_drafts_disabled") {
+		t.Fatal("paused draft intake should also pause evidence attachment", response.Body.String())
+	}
+	server.Lifecycle.BackroomActivityDraftsEnabled = true
+	for _, method := range []string{"GET", "POST"} {
+		if response := req(handler, method, url, body, service); response.Code != 503 || !strings.Contains(response.Body.String(), "backroom_activity_evidence_unavailable") {
+			t.Fatal("store without an evidence receiver must hold the operation", response.Body.String())
+		}
+	}
+}
